@@ -402,12 +402,16 @@ ireclaim(int dev)
 // Return the disk block address of the nth block in inode ip.
 // If there is no such block, bmap allocates one.
 // returns 0 if out of disk space.
+// Return the disk block address of the nth block in inode ip.
+// If there is no such block, bmap allocates one.
+// Returns 0 if out of disk space.
 static uint
 bmap(struct inode *ip, uint bn)
 {
   uint addr, *a;
   struct buf *bp;
 
+  // Direct blocks
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0){
       addr = balloc(ip->dev);
@@ -417,18 +421,21 @@ bmap(struct inode *ip, uint bn)
     }
     return addr;
   }
+
   bn -= NDIRECT;
 
+  // Single-indirect blocks
   if(bn < NINDIRECT){
-    // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT]) == 0){
       addr = balloc(ip->dev);
       if(addr == 0)
         return 0;
       ip->addrs[NDIRECT] = addr;
     }
+
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
+
     if((addr = a[bn]) == 0){
       addr = balloc(ip->dev);
       if(addr){
@@ -436,12 +443,63 @@ bmap(struct inode *ip, uint bn)
         log_write(bp);
       }
     }
+
+    brelse(bp);
+    return addr;
+  }
+
+  bn -= NINDIRECT;
+
+  // Double-indirect blocks
+  if(bn < NINDIRECT * NINDIRECT){
+
+    // Allocate the double-indirect block if needed
+    if((addr = ip->addrs[NDIRECT + 1]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0)
+        return 0;
+      ip->addrs[NDIRECT + 1] = addr;
+    }
+
+    // Read the double-indirect block
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    // Allocate the indirect block if needed
+    if(a[bn / NINDIRECT] == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0){
+        brelse(bp);
+        return 0;
+      }
+
+      a[bn / NINDIRECT] = addr;
+      log_write(bp);
+    }
+
+    addr = a[bn / NINDIRECT];
+    brelse(bp);
+
+    // Read the indirect block
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    // Allocate the data block if needed
+    if((addr = a[bn % NINDIRECT]) == 0){
+      addr = balloc(ip->dev);
+      if(addr){
+        a[bn % NINDIRECT] = addr;
+        log_write(bp);
+      }
+    }
+
     brelse(bp);
     return addr;
   }
 
   panic("bmap: out of range");
 }
+      
 
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
