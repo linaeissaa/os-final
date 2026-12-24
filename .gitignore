@@ -1,4 +1,3 @@
-# Match the lab branches so build files stay hidden after switching to main.
 *~
 _*
 *.o
@@ -28,7 +27,3 @@ barrier
 *.pcap
 TAGS
 /fs.img.bk
-
-# Python caches created by the graders.
-__pycache__/
-*.py[cod]
